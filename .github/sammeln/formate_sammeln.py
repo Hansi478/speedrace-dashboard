@@ -23,6 +23,7 @@ Test tests/test_formate_teilen.py prüft das.
 """
 import base64
 import datetime
+import http.client
 import json
 import os
 import re
@@ -252,13 +253,22 @@ def quellen_finden(repo, token):
 
 
 def quelle_holen(name, token):
-    """speedrace-formate.json einer Quelle (Standardzweig) -> dict, None (keine Datei) oder False (Fehler)."""
+    """speedrace-formate.json einer Quelle (Standardzweig) -> Inhalt, None (keine Datei) oder False (Abruf gescheitert).
+    Eine ungültige Datei zählt wie eine leere: sie hält weder den Lauf noch das Aufräumen auf."""
     try:
         roh = _api("GET", f"/repos/{name}/contents/{DATEI_QUELLE}", token, roh=True)
-        return json.loads(roh.decode("utf-8")) if roh else None
-    except (ValueError, UnicodeDecodeError, urllib.error.URLError) as e:
+        if not roh:
+            return None
+    except (OSError, http.client.HTTPException) as e:
         print(f"  {name}: nicht lesbar ({e.__class__.__name__})")
         return False
+    except ValueError:
+        roh = b""      # größer als MAX_DATEI
+    try:
+        return json.loads(roh.decode("utf-8"))
+    except (ValueError, RecursionError) as e:   # kein JSON, kein UTF-8, tausendfach verschachtelt
+        print(f"  {name}: ungültige Datei ({e.__class__.__name__})")
+        return {}
 
 
 def ziel_lesen(repo, token):
